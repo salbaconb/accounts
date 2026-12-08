@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cuentas claras</title>
+<meta name="claude:search" content="App para repartir gastos entre amigos. Apuntas quién ha pagado qué y calcula quién le debe dinero a quién, con el mínimo de pagos. Sirve para cenas, viajes o pisos compartidos.">
+<style>
+:root{--bg:#e8eef0;--card:#fff;--ink:#17323a;--mut:#546b72;--line:#c5d3d7;--acc:#0b6e69;--on:#fff;--hi:#ffe27a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10201f;--card:#192e2e;--ink:#e6f1ef;--mut:#9db7b4;--line:#34504f;--acc:#67cfc4;--on:#08201e;--hi:#6b5a12;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10201f;--card:#192e2e;--ink:#e6f1ef;--mut:#9db7b4;--line:#34504f;--acc:#67cfc4;--on:#08201e;--hi:#6b5a12;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1.25rem 1rem 3rem}
+h1{font-size:2rem;margin:0 0 1rem}h2{font-size:1.1rem;margin:0 0 .6rem}
+section{background:var(--card);border-radius:12px;padding:1rem;margin-bottom:1rem}
+input,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:.55rem;background:var(--card);min-width:0}
+form{display:flex;flex-wrap:wrap;gap:.5rem}form>input,form>select{flex:1 1 8rem}
+button{cursor:pointer}.go{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+fieldset{border:0;padding:0;margin:0;width:100%;display:flex;flex-wrap:wrap;gap:.25rem 1rem}
+legend{color:var(--mut)}
+ul{list-style:none;margin:.6rem 0 0;padding:0}
+li{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.45rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+li small{display:block;color:var(--mut)}
+mark{background:var(--hi);color:inherit;font-weight:700;padding:0 .35rem;white-space:nowrap}
+p{margin:.4rem 0;color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+<h1>Cuentas claras</h1>
+<section>
+<h2>Quién participa</h2>
+<form id="fp"><input id="name" placeholder="Nombre" aria-label="Nombre" maxlength="30" required><button class="go">Añadir persona</button></form>
+<ul id="people"></ul>
+</section>
+<section>
+<h2>Quién ha pagado qué</h2>
+<form id="fg">
+<select id="who" aria-label="Quién ha pagado" required></select>
+<input id="what" placeholder="Qué (cena, taxi…)" aria-label="Concepto">
+<input id="amt" inputmode="decimal" placeholder="Importe €" aria-label="Importe en euros" required>
+<fieldset id="for"><legend>Se reparte entre</legend></fieldset>
+<button class="go">Añadir gasto</button>
+</form>
+<p id="err" role="alert"></p>
+<ul id="items"></ul>
+</section>
+<section aria-live="polite"><h2>Quién debe a quién</h2><ul id="debts"></ul></section>
+<button id="reset">Empezar de cero</button>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+let S={p:[],g:[],n:1};
+try{const d=JSON.parse(localStorage.getItem('cuentas'));if(d&&d.p)S=d}catch(e){}
+const eur=c=>(c/100).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+const nm=id=>S.p.find(x=>x.id===id).name;
+function el(tag,text){const e=document.createElement(tag);if(text!=null)e.textContent=text;return e}
+function row(list,main,sub,del){
+  const li=el('li'),d=el('div',main);if(sub)d.append(el('small',sub));li.append(d);
+  if(del){const b=el('button','Quitar');b.onclick=del;li.append(b)}
+  $(list).append(li);return li;
+}
+function settle(){
+  const b=new Map(S.p.map(x=>[x.id,0]));
+  S.g.forEach(g=>{
+    b.set(g.who,b.get(g.who)+g.c);
+    const base=Math.floor(g.c/g.for.length),extra=g.c-base*g.for.length;
+    g.for.forEach((id,i)=>b.set(id,b.get(id)-base-(i<extra?1:0)));
+  });
+  const deb=[],cre=[],out=[];
+  b.forEach((v,id)=>{if(v<0)deb.push({id,v:-v});if(v>0)cre.push({id,v})});
+  deb.sort((a,b)=>b.v-a.v);cre.sort((a,b)=>b.v-a.v);
+  let i=0,j=0;
+  while(i<deb.length&&j<cre.length){
+    const c=Math.min(deb[i].v,cre[j].v);
+    out.push([deb[i].id,cre[j].id,c]);
+    deb[i].v-=c;cre[j].v-=c;
+    if(!deb[i].v)i++;if(!cre[j].v)j++;
+  }
+  return out;
+}
+function render(){
+  try{localStorage.setItem('cuentas',JSON.stringify(S))}catch(e){}
+  ['people','items','debts','who'].forEach(i=>$(i).replaceChildren());
+  $('for').querySelectorAll('label').forEach(l=>l.remove());
+  S.p.forEach(p=>{
+    row('people',p.name,null,()=>{
+      if(S.g.some(g=>g.who===p.id||g.for.includes(p.id))){$('err').textContent='Antes de quitar a '+p.name+', borra los gastos en los que aparece.';return}
+      S.p=S.p.filter(x=>x!==p);render();
+    });
+    const o=el('option',p.name+' ha pagado');o.value=p.id;$('who').append(o);
+    const l=el('label'),c=el('input');c.type='checkbox';c.value=p.id;c.checked=true;l.append(c,' '+p.name);$('for').append(l);
+  });
+  S.g.forEach(g=>row('items',nm(g.who)+' pagó '+eur(g.c)+(g.what?' ('+g.what+')':''),'Entre '+g.for.map(nm).join(', '),()=>{S.g=S.g.filter(x=>x!==g);render()}));
+  const d=settle();
+  d.forEach(([a,b,c])=>row('debts',nm(a)+' debe a '+nm(b)).append(el('mark',eur(c))));
+  if(!d.length)row('debts',S.g.length?'Todo está en paz.':'Añade personas y gastos para ver el resultado.');
+}
+$('fp').onsubmit=e=>{
+  e.preventDefault();const n=$('name').value.trim();$('err').textContent='';
+  if(!n||S.p.some(p=>p.name.toLowerCase()===n.toLowerCase()))return;
+  S.p.push({id:S.n++,name:n});$('name').value='';render();
+};
+$('fg').onsubmit=e=>{
+  e.preventDefault();
+  const c=Math.round(Number($('amt').value.replace(',','.').replace('€','').trim())*100);
+  const f=[...$('for').querySelectorAll('input:checked')].map(x=>+x.value);
+  if(!S.p.length||!(c>0)||!isFinite(c)||!f.length){$('err').textContent='Hace falta alguien que pague, un importe válido (por ejemplo 12,50) y al menos una persona en el reparto.';return}
+  $('err').textContent='';
+  S.g.push({who:+$('who').value,what:$('what').value.trim(),c,for:f});
+  $('what').value=$('amt').value='';render();
+};
+let armed=false;
+$('reset').onclick=e=>{
+  if(!armed){armed=true;e.target.textContent='Pulsa otra vez para borrar todo';setTimeout(()=>{armed=false;e.target.textContent='Empezar de cero'},3000);return}
+  armed=false;e.target.textContent='Empezar de cero';S={p:[],g:[],n:1};$('err').textContent='';render();
+};
+render();
+</script>
+</body>
+</html>
